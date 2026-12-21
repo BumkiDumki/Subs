@@ -44,7 +44,16 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        cleanupStalePcmCache()
         setContent { SubsApp() }
+    }
+
+    private fun cleanupStalePcmCache() {
+        val cutoff = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
+        cacheDir.listFiles()
+            ?.filter { it.isFile && it.name.startsWith("subs_import_") &&
+                it.name.endsWith(".f32") && it.lastModified() < cutoff }
+            ?.forEach { it.delete() }
     }
 }
 
@@ -145,7 +154,7 @@ private fun SubsApp() {
                 StemRow("EXTRA", "Other and residual content")
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "WAV files are converted to disk-backed PCM in chunks. Compressed audio/video decoding still has a temporary memory limit. The four-way separation engine is not connected yet.",
+                    "WAV and supported compressed audio/video are decoded into disk-backed PCM in bounded chunks. Timestamp gaps are preserved where the device codec reports them. The four-way separation engine is not connected yet.",
                     style = MaterialTheme.typography.bodySmall,
                     color = Color(0xFFB0B3BE)
                 )
