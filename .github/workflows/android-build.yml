@@ -37,57 +37,35 @@ jobs:
           test -d "$ANDROID_HOME/ndk"
           test -d "$ANDROID_HOME/cmake"
 
-      # Retry only transient Maven Central rate limits. Real test or compile
-      # failures should fail immediately instead of being pointlessly repeated.
-      - name: Run unit tests
+      # Run tests and APK assembly in one Gradle invocation so dependencies are
+      # resolved once. Retry only transient Maven Central rate limits.
+      - name: Test and build debug APK
         shell: bash
         run: |
-          run_gradle_with_429_retry() {
-            task="$1"
-            log_file="$(mktemp)"
-            for attempt in 1 2 3; do
-              if gradle "$task" --no-daemon 2>&1 | tee "$log_file"; then
-                rm -f "$log_file"
-                return 0
-              fi
-              if ! grep -Eiq 'HTTP 429|status code 429|Too Many Requests' "$log_file"; then
-                rm -f "$log_file"
-                return 1
-              fi
-              if [ "$attempt" -lt 3 ]; then
-                echo "Maven Central rate limit detected; retrying in 25 seconds..."
-                sleep 25
-              fi
-            done
-            rm -f "$log_file"
-            return 1
-          }
-          run_gradle_with_429_retry testDebugUnitTest
+          set -o pipefail
+          log_file="$(mktemp)"
+          for attempt in 1 2 3 4 5; do
+            if gradle testDebugUnitTest assembleDebug --no-daemon --max-workers=2 2>&1 | tee "$log_file"; then
+              rm -f "$log_file"
+              exit 0
+            fi
 
-      - name: Build debug APK
-        shell: bash
-        run: |
-          run_gradle_with_429_retry() {
-            task="$1"
-            log_file="$(mktemp)"
-            for attempt in 1 2 3; do
-              if gradle "$task" --no-daemon 2>&1 | tee "$log_file"; then
-                rm -f "$log_file"
-                return 0
-              fi
-              if ! grep -Eiq 'HTTP 429|status code 429|Too Many Requests' "$log_file"; then
-                rm -f "$log_file"
-                return 1
-              fi
-              if [ "$attempt" -lt 3 ]; then
-                echo "Maven Central rate limit detected; retrying in 25 seconds..."
-                sleep 25
-              fi
-            done
-            rm -f "$log_file"
-            return 1
-          }
-          run_gradle_with_429_retry assembleDebug
+            if ! grep -Eiq 'HTTP 429|status code 429|Too Many Requests|429 Too Many Requests' "$log_file"; then
+              echo "Gradle failed for a reason other than a detected Maven rate limit."
+              rm -f "$log_file"
+              exit 1
+            fi
+
+            if [ "$attempt" -lt 5 ]; then
+              delay=$((attempt * 30))
+              echo "Maven Central rate limit detected (attempt $attempt/5). Retrying in ${delay}s..."
+              sleep "$delay"
+            fi
+          done
+
+          echo "Gradle still encountered Maven Central rate limits after five attempts."
+          rm -f "$log_file"
+          exit 1
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
