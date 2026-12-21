@@ -40,7 +40,7 @@ class WavPcmTest {
             val streamed = WavPcm.readToFloatFile(wav, pcmFile)
             assertEquals(source.sampleRate, streamed.sampleRate)
             assertEquals(source.channelCount, streamed.channelCount)
-            assertEquals(source.frameCount, streamed.frameCount)
+            assertEquals(source.frameCount.toLong(), streamed.frameCount)
             var index = 0
             streamed.forEachChunk(maxFrames = 257) { chunk ->
                 for (sample in chunk) {
