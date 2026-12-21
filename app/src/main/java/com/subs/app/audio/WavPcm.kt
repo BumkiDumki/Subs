@@ -15,6 +15,7 @@ import java.nio.ByteOrder
  * Compressed WAV codecs and unusual WAVE_FORMAT_EXTENSIBLE layouts are rejected explicitly.
  */
 object WavPcm {
+    private const val MAX_IN_MEMORY_SAMPLES = 32_000_000L
     fun read(file: File): PcmAudio {
         RandomAccessFile(file, "r").use { raf ->
             require(readFourCc(raf) == "RIFF") { "Not a RIFF file" }
@@ -60,7 +61,11 @@ object WavPcm {
             require(!(format == 3 && bitsPerSample != 32)) { "Only float32 WAV is supported" }
 
             val bytesPerSample = bitsPerSample / 8
-            val count = (dataSize / bytesPerSample).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            val sampleCount = dataSize / bytesPerSample
+            require(sampleCount <= MAX_IN_MEMORY_SAMPLES) {
+                "WAV is too long for the current in-memory decoder; streaming support is required"
+            }
+            val count = sampleCount.toInt()
             require(count % channels == 0) { "WAV data ends in a partial audio frame" }
             val raw = ByteArray(count * bytesPerSample)
             raf.seek(dataOffset)
