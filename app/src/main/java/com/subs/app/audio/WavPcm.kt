@@ -92,6 +92,96 @@ object WavPcm {
         }
     }
 
+
+    /**
+     * Converts uncompressed WAV data to a file-backed float PCM stream.
+     * Only a small sample window is held in memory at a time.
+     */
+    fun readToFloatFile(source: File, destination: File): PcmFloatFile {
+        RandomAccessFile(source, "r").use { raf ->
+            require(readFourCc(raf) == "RIFF") { "Not a RIFF file" }
+            readU32(raf)
+            require(readFourCc(raf) == "WAVE") { "Not a WAVE file" }
+
+            var format: Int? = null
+            var channels = 0
+            var sampleRate = 0
+            var bitsPerSample = 0
+            var dataOffset = -1L
+            var dataSize = 0L
+
+            while (raf.filePointer + 8 <= raf.length()) {
+                val chunkId = readFourCc(raf)
+                val chunkSize = readU32(raf)
+                val chunkStart = raf.filePointer
+                if (chunkId == "fmt ") {
+                    require(chunkSize >= 16) { "Invalid WAV format chunk" }
+                    format = readU16(raf)
+                    channels = readU16(raf)
+                    sampleRate = readU32(raf).toInt()
+                    readU32(raf)
+                    readU16(raf)
+                    bitsPerSample = readU16(raf)
+                } else if (chunkId == "data") {
+                    dataOffset = chunkStart
+                    dataSize = chunkSize
+                }
+                val next = chunkStart + chunkSize + (chunkSize and 1L)
+                if (next > raf.length()) break
+                raf.seek(next)
+                if (format != null && dataOffset >= 0) break
+            }
+
+            val encoding = format
+            require(encoding == 1 || encoding == 3) { "Only uncompressed PCM and IEEE float WAV are supported" }
+            require(channels in 1..8 && sampleRate > 0) { "Invalid WAV channel or sample rate" }
+            require(dataOffset >= 0 && dataSize > 0) { "WAV has no audio data" }
+            require(bitsPerSample in setOf(8, 16, 24, 32)) { "Unsupported WAV bit depth: $bitsPerSample" }
+            require(!(encoding == 3 && bitsPerSample != 32)) { "Only float32 WAV is supported" }
+
+            val bytesPerSample = bitsPerSample / 8
+            require(dataSize % (bytesPerSample.toLong() * channels) == 0L) {
+                "WAV data ends in a partial audio frame"
+            }
+            raf.seek(dataOffset)
+            val writer = PcmFloatFileWriter(destination, sampleRate, channels)
+            try {
+                val samplesPerChunk = 16_384 - (16_384 % channels)
+                val raw = ByteArray(samplesPerChunk * bytesPerSample)
+                while (raf.filePointer < dataOffset + dataSize) {
+                    val remainingSamples = (dataOffset + dataSize - raf.filePointer) / bytesPerSample
+                    val count = minOf(samplesPerChunk.toLong(), remainingSamples).toInt()
+                    val byteCount = count * bytesPerSample
+                    raf.readFully(raw, 0, byteCount)
+                    val input = ByteBuffer.wrap(raw, 0, byteCount).order(ByteOrder.LITTLE_ENDIAN)
+                    val samples = FloatArray(count)
+                    for (i in samples.indices) {
+                        val sample = when {
+                            encoding == 3 -> input.float
+                            bitsPerSample == 8 -> ((input.get().toInt() and 0xff) - 128) / 128f
+                            bitsPerSample == 16 -> input.short / 32768f
+                            bitsPerSample == 24 -> {
+                                val b0 = input.get().toInt() and 0xff
+                                val b1 = input.get().toInt() and 0xff
+                                val b2 = input.get().toInt()
+                                val value = (b2 shl 16) or (b1 shl 8) or b0
+                                (if (value and 0x800000 != 0) value or -0x1000000 else value) / 8388608f
+                            }
+                            else -> (input.int.toDouble() / 2147483648.0).toFloat()
+                        }
+                        samples[i] = if (sample.isFinite()) sample.coerceIn(-1f, 1f) else 0f
+                    }
+                    writer.append(samples)
+                }
+                return writer.finish()
+            } catch (error: Throwable) {
+                writer.close()
+                destination.delete()
+                throw error
+            }
+        }
+    }
+
     fun writePcm16(file: File, audio: PcmAudio) {
         val dataBytes = audio.samples.size.toLong() * 2L
         require(dataBytes <= 0xffff_ffffL - 36L) { "WAV exceeds the RIFF size limit" }
