@@ -6,6 +6,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
 import android.os.Build
+import android.os.ParcelFileDescriptor
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
@@ -51,10 +52,11 @@ class AndroidMediaDecoder(private val resolver: ContentResolver) {
         var codec: MediaCodec? = null
         var writer: PcmFloatFileWriter? = null
         var completed = false
+        var sourceDescriptor: ParcelFileDescriptor? = null
         try {
-            resolver.openFileDescriptor(uri, "r")?.use { pfd ->
-                extractor.setDataSource(pfd.fileDescriptor)
-            } ?: error("Cannot open selected media")
+            sourceDescriptor = resolver.openFileDescriptor(uri, "r")
+                ?: error("Cannot open selected media")
+            extractor.setDataSource(sourceDescriptor.fileDescriptor)
 
             var audioTrack = -1
             var trackFormat: MediaFormat? = null
@@ -173,18 +175,20 @@ class AndroidMediaDecoder(private val resolver: ContentResolver) {
             runCatching { writer?.close() }
             if (!completed) destination.delete()
             runCatching { codec?.stop() }
-            codec?.release()
-            extractor.release()
+            runCatching { codec?.release() }
+            runCatching { extractor.release() }
+            runCatching { sourceDescriptor?.close() }
         }
     }
 
     private fun decodeWithMediaCodec(uri: Uri): PcmAudio {
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
+        var sourceDescriptor: ParcelFileDescriptor? = null
         try {
-            resolver.openFileDescriptor(uri, "r")?.use { pfd ->
-                extractor.setDataSource(pfd.fileDescriptor)
-            } ?: error("Cannot open selected media")
+            sourceDescriptor = resolver.openFileDescriptor(uri, "r")
+                ?: error("Cannot open selected media")
+            extractor.setDataSource(sourceDescriptor.fileDescriptor)
 
             var audioTrack = -1
             var inputFormat: MediaFormat? = null
@@ -264,8 +268,9 @@ class AndroidMediaDecoder(private val resolver: ContentResolver) {
             return PcmAudio(sampleRate, channels, output.toArray())
         } finally {
             runCatching { codec?.stop() }
-            codec?.release()
-            extractor.release()
+            runCatching { codec?.release() }
+            runCatching { extractor.release() }
+            runCatching { sourceDescriptor?.close() }
         }
     }
 
