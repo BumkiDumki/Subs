@@ -23,7 +23,10 @@ internal class TimestampFrameAligner(private val sampleRate: Int) {
             return Alignment(0L, 0)
         }
 
-        if (origin == null) firstTimestampUs = presentationTimeUs
+        if (origin == null) {
+            val priorFramesUs = (nextFrame.toDouble() * 1_000_000.0 / sampleRate).toLong()
+            firstTimestampUs = presentationTimeUs - priorFramesUs
+        }
         val base = firstTimestampUs ?: presentationTimeUs
         val deltaUs = (presentationTimeUs - base).coerceAtLeast(0L)
         val targetFrame = ((deltaUs.toDouble() * sampleRate / 1_000_000.0) + 0.5)
