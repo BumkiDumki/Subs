@@ -64,6 +64,7 @@ private fun SubsApp() {
     var selectedName by remember { mutableStateOf<String?>(null) }
     var decodeStatus by remember { mutableStateOf("Choose a file to begin.") }
     var isDecoding by remember { mutableStateOf(false) }
+    var decodedPcmFile by remember { mutableStateOf<File?>(null) }
     val scope = rememberCoroutineScope()
     val importer = remember { AudioImportRepository(context.contentResolver) }
 
@@ -124,11 +125,16 @@ private fun SubsApp() {
                                 isDecoding = true
                                 decodeStatus = "Decoding audio locally…"
                                 scope.launch {
+                                    var newPcmFile: File? = null
                                     try {
                                         val pcmFile = File.createTempFile("subs_import_", ".f32", context.cacheDir)
+                                        newPcmFile = pcmFile
                                         val pcm = importer.decodeToFile(uri, pcmFile)
+                                        decodedPcmFile?.takeIf { it != pcm.file }?.delete()
+                                        decodedPcmFile = pcm.file
                                         decodeStatus = "Decoded to disk: ${pcm.frameCount} frames · ${pcm.sampleRate} Hz · ${pcm.channelCount} channels · ${"%.2f".format(pcm.durationUs / 1_000_000.0)} s"
                                     } catch (error: Exception) {
+                                        newPcmFile?.delete()
                                         decodeStatus = "Could not decode: ${error.message ?: "unsupported or invalid media"}"
                                     } finally {
                                         isDecoding = false
