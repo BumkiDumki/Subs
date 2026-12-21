@@ -11,6 +11,10 @@ class AudioImportRepository(private val resolver: ContentResolver) {
         AndroidMediaDecoder(resolver).decode(uri)
     }
 
+    suspend fun decodeToFile(uri: Uri, destination: File): PcmFloatFile = withContext(Dispatchers.IO) {
+        AndroidMediaDecoder(resolver).decodeToFile(uri, destination)
+    }
+
     suspend fun exportWav(destination: File, audio: PcmAudio) = withContext(Dispatchers.IO) {
         WavPcm.writePcm16(destination, audio)
     }
