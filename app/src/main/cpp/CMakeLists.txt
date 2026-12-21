@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(subs_audio LANGUAGES CXX)
+add_library(subs_audio SHARED native_engine.cpp)
+find_library(log-lib log)
+target_compile_features(subs_audio PRIVATE cxx_std_20)
+target_compile_options(subs_audio PRIVATE -Wall -Wextra -Wpedantic)
+target_link_libraries(subs_audio ${log-lib})

@@ -1,0 +1,76 @@
+name: Android build
+
+on:
+  push:
+    branches: [main, "foundation/**"]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: android-build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      # GitHub's Ubuntu Android runner image already includes the Android SDK,
+      # platform tools, NDK and CMake. Avoid sdkmanager's removed "tools" package.
+      - name: Verify Android toolchain
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          test -d "$ANDROID_HOME/platforms"
+          test -d "$ANDROID_HOME/ndk"
+          test -d "$ANDROID_HOME/cmake"
+
+      # Run tests and APK assembly in one Gradle invocation so dependencies are
+      # resolved once. Retry only transient Maven Central rate limits.
+      - name: Test and build debug APK
+        shell: bash
+        run: |
+          set -o pipefail
+          log_file="$(mktemp)"
+          for attempt in 1 2 3 4 5; do
+            if gradle testDebugUnitTest assembleDebug --no-daemon --max-workers=2 2>&1 | tee "$log_file"; then
+              rm -f "$log_file"
+              exit 0
+            fi
+
+            if ! grep -Eiq 'HTTP 429|status code 429|Too Many Requests|429 Too Many Requests' "$log_file"; then
+              echo "Gradle failed for a reason other than a detected Maven rate limit."
+              rm -f "$log_file"
+              exit 1
+            fi
+
+            if [ "$attempt" -lt 5 ]; then
+              delay=$((attempt * 30))
+              echo "Maven Central rate limit detected (attempt $attempt/5). Retrying in ${delay}s..."
+              sleep "$delay"
+            fi
+          done
+
+          echo "Gradle still encountered Maven Central rate limits after five attempts."
+          rm -f "$log_file"
+          exit 1
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: subs-debug-apk-${{ github.sha }}
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
