@@ -62,23 +62,42 @@ class OverlapAddAccumulator(
             "Expected $expectedSamples interleaved samples, received ${interleavedSamples.size}"
         }
 
-        for (frame in 0 until window.validFrameCount) {
-            val weight = taperWeight(frame, window.totalFrameCount)
-            val targetFrame = window.startFrame + frame
+        val chunkFrames = 4096
+        var frameOffset = 0
+        while (frameOffset < window.validFrameCount) {
+            val frames = minOf(chunkFrames, window.validFrameCount - frameOffset)
+            val sampleCount = Math.multiplyExact(frames, sourceChannelCount)
+            val weightBytes = ByteArray(frames * 4)
+            val sampleBytes = ByteArray(sampleCount * 4)
+            val targetFrame = window.startFrame + frameOffset
             weights.seek(targetFrame * 4L)
-            val previousWeight = weights.readFloat()
-            weights.seek(targetFrame * 4L)
-            weights.writeFloat(previousWeight + weight)
+            weights.readFully(weightBytes)
+            val sampleOffset = targetFrame * sourceChannelCount.toLong() * 4L
+            sums.seek(sampleOffset)
+            sums.readFully(sampleBytes)
 
-            val sourceSample = frame * sourceChannelCount
-            val targetSampleOffset = targetFrame * sourceChannelCount.toLong() * 4L
-            sums.seek(targetSampleOffset)
-            repeat(sourceChannelCount) { channel ->
-                val sample = interleavedSamples[sourceSample + channel]
-                val previous = sums.readFloat()
-                sums.seek(targetSampleOffset + channel * 4L)
-                sums.writeFloat(previous + if (sample.isFinite()) sample * weight else 0f)
+            val weightBuffer = java.nio.ByteBuffer.wrap(weightBytes)
+            val sampleBuffer = java.nio.ByteBuffer.wrap(sampleBytes)
+            for (frame in 0 until frames) {
+                val weight = taperWeight(frameOffset + frame, window.totalFrameCount)
+                weightBuffer.putFloat(frame * 4, weightBuffer.getFloat(frame * 4) + weight)
+                val inputBase = (frameOffset + frame) * sourceChannelCount
+                val outputBase = frame * sourceChannelCount
+                for (channel in 0 until sourceChannelCount) {
+                    val sample = interleavedSamples[inputBase + channel]
+                    val previous = sampleBuffer.getFloat((outputBase + channel) * 4)
+                    sampleBuffer.putFloat(
+                        (outputBase + channel) * 4,
+                        previous + if (sample.isFinite()) sample * weight else 0f
+                    )
+                }
             }
+
+            weights.seek(targetFrame * 4L)
+            weights.write(weightBytes)
+            sums.seek(sampleOffset)
+            sums.write(sampleBytes)
+            frameOffset += frames
         }
     }
 
