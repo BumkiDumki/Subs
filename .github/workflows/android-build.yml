@@ -37,26 +37,54 @@ jobs:
           test -d "$ANDROID_HOME/ndk"
           test -d "$ANDROID_HOME/cmake"
 
-      # Maven Central can occasionally return HTTP 429. Retry the Gradle task
-      # before failing the workflow; setup-gradle caches downloaded artifacts.
+      # Retry only transient Maven Central rate limits. Real test or compile
+      # failures should fail immediately instead of being pointlessly repeated.
       - name: Run unit tests
+        shell: bash
         run: |
-          for attempt in 1 2 3; do
-            gradle testDebugUnitTest && exit 0
-            if [ "$attempt" -lt 3 ]; then
-              echo "Gradle dependency resolution failed; retrying in 25 seconds..."
-              sleep 25
-            fi
-          done
-          exit 1
+          run_gradle_with_429_retry() {
+            task="$1"
+            log_file="$(mktemp)"
+            for attempt in 1 2 3; do
+              if gradle "$task" --no-daemon 2>&1 | tee "$log_file"; then
+                rm -f "$log_file"
+                return 0
+              fi
+              if ! grep -Eiq 'HTTP 429|status code 429|Too Many Requests' "$log_file"; then
+                rm -f "$log_file"
+                return 1
+              fi
+              if [ "$attempt" -lt 3 ]; then
+                echo "Maven Central rate limit detected; retrying in 25 seconds..."
+                sleep 25
+              fi
+            done
+            rm -f "$log_file"
+            return 1
+          }
+          run_gradle_with_429_retry testDebugUnitTest
 
       - name: Build debug APK
+        shell: bash
         run: |
-          for attempt in 1 2 3; do
-            gradle assembleDebug && exit 0
-            if [ "$attempt" -lt 3 ]; then
-              echo "Gradle dependency resolution failed; retrying in 25 seconds..."
-              sleep 25
-            fi
-          done
-          exit 1
+          run_gradle_with_429_retry() {
+            task="$1"
+            log_file="$(mktemp)"
+            for attempt in 1 2 3; do
+              if gradle "$task" --no-daemon 2>&1 | tee "$log_file"; then
+                rm -f "$log_file"
+                return 0
+              fi
+              if ! grep -Eiq 'HTTP 429|status code 429|Too Many Requests' "$log_file"; then
+                rm -f "$log_file"
+                return 1
+              fi
+              if [ "$attempt" -lt 3 ]; then
+                echo "Maven Central rate limit detected; retrying in 25 seconds..."
+                sleep 25
+              fi
+            done
+            rm -f "$log_file"
+            return 1
+          }
+          run_gradle_with_429_retry assembleDebug
