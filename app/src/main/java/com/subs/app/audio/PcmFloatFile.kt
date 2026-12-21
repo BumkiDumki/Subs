@@ -41,7 +41,6 @@ data class PcmFloatFile(
      */
     fun forEachChunk(maxFrames: Int = DEFAULT_CHUNK_FRAMES, action: (FloatArray) -> Unit) {
         require(maxFrames > 0) { "Chunk size must be positive" }
-        val samplesPerChunk = Math.multiplyExact(maxFrames, channelCount)
         BufferedInputStream(FileInputStream(file), IO_BUFFER_BYTES).use { input ->
             var framesRemaining = frameCount
             while (framesRemaining > 0) {
@@ -79,7 +78,7 @@ class PcmFloatFileWriter(
     val sampleRate: Int,
     val channelCount: Int
 ) : Closeable {
-    private val output = BufferedOutputStream(FileOutputStream(destination), PcmFloatFile.IO_BUFFER_BYTES)
+    private lateinit var output: BufferedOutputStream
     private var framesWritten = 0L
     private var closed = false
 
@@ -87,6 +86,7 @@ class PcmFloatFileWriter(
         require(sampleRate > 0) { "Sample rate must be positive" }
         require(channelCount in 1..8) { "Unsupported channel count: $channelCount" }
         destination.parentFile?.mkdirs()
+        output = BufferedOutputStream(FileOutputStream(destination), PcmFloatFile.IO_BUFFER_BYTES)
     }
 
     fun append(interleavedSamples: FloatArray, offset: Int = 0, length: Int = interleavedSamples.size - offset) {
