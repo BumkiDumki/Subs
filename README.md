@@ -31,20 +31,23 @@ Implemented:
 - Persisted read access to the selected document.
 - Four target-stem labels in the first screen.
 - C++/JNI native-engine boundary and CMake target.
-- Android MediaExtractor/MediaCodec decode path for device-supported audio tracks, including audio tracks inside supported video containers.
+- Android MediaExtractor/MediaCodec decode path for device-supported audio tracks, including audio tracks inside supported video containers; compressed output is streamed to disk-backed PCM with timestamp alignment.
 - WAV reader for PCM 8/16/24/32-bit and IEEE float32.
 - PCM16 WAV export and a background-thread import/export repository.
 - Basic PCM and WAV round-trip unit tests.
 - GitHub Actions workflow for Android unit tests and debug APK builds.
 
 Not implemented yet:
-- Streaming/chunked media processing for long recordings. The current decoder is an initial in-memory implementation and should only be used with short test clips until this is replaced.
+- Chunked WAV conversion into disk-backed normalized float32 PCM.
+- Direct streaming of compressed MediaCodec output into the PCM file, avoiding a full-recording float buffer.
+- Timestamp-aware frame alignment for compressed streams: detected gaps are padded with silence and overlapping decoded frames are skipped.
+- Bounded PCM chunk iteration and sequential file writing for later model inference.
 - Optional FFmpeg fallback for formats unsupported by the Android device's codecs.
 - Audio DSP pipeline.
 - Neural inference or model packaging.
 - Actual stem generation, playback, or export.
 
-The UI intentionally says that processing is not connected. A file picker is not an audio engine.
+The UI intentionally says that separation is not connected. A file picker and decoder are not an audio separator.
 
 ## Architecture direction
 
