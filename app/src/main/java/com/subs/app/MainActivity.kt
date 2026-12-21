@@ -24,10 +24,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -56,7 +56,10 @@ private fun SubsApp() {
     var isDecoding by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val importer = remember { AudioImportRepository(context.contentResolver) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+
+    val picker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
         if (uri != null) {
             runCatching {
                 context.contentResolver.takePersistableUriPermission(
@@ -65,6 +68,7 @@ private fun SubsApp() {
             }
             selectedUri = uri
             selectedName = context.queryDisplayName(uri)
+            decodeStatus = "File selected. Ready to decode."
         }
     }
 
@@ -79,8 +83,11 @@ private fun SubsApp() {
                 verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
                 Text("SUBS", style = MaterialTheme.typography.headlineLarge)
-                Text("Local audio separation", style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.primary)
+                Text(
+                    "Local audio separation",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
                 Text("Import audio or video. Processing is designed to stay on this device.")
 
                 Card(
@@ -88,7 +95,10 @@ private fun SubsApp() {
                     shape = RoundedCornerShape(18.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                 ) {
-                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(
+                        Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                         Text("SOURCE FILE", style = MaterialTheme.typography.labelLarge)
                         Text(selectedName ?: "No file selected")
                         Button(
@@ -97,6 +107,32 @@ private fun SubsApp() {
                         ) {
                             Text(if (selectedUri == null) "Choose audio or video" else "Choose another file")
                         }
+                        Button(
+                            enabled = selectedUri != null && !isDecoding,
+                            onClick = {
+                                val uri = selectedUri ?: return@Button
+                                isDecoding = true
+                                decodeStatus = "Decoding audio locally…"
+                                scope.launch {
+                                    try {
+                                        val pcm = importer.decode(uri)
+                                        decodeStatus = "Decoded ${pcm.frameCount} frames · ${pcm.sampleRate} Hz · ${pcm.channelCount} channels · ${"%.2f".format(pcm.durationUs / 1_000_000.0)} s"
+                                    } catch (error: Exception) {
+                                        decodeStatus = "Could not decode: ${error.message ?: "unsupported or invalid media"}"
+                                    } finally {
+                                        isDecoding = false
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(if (isDecoding) "Decoding…" else "Test audio decoding")
+                        }
+                        Text(
+                            decodeStatus,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFFB0B3BE)
+                        )
                     }
                 }
 
@@ -107,11 +143,15 @@ private fun SubsApp() {
                 StemRow("EXTRA", "Other and residual content")
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "Separation engine is not connected yet. This build establishes the Android shell and file access; it does not process audio.",
-                    style = MaterialTheme.typography.bodySmall, color = Color(0xFFB0B3BE)
+                    "Audio import and decoding are under development. The four-way separation engine is not connected yet.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFFB0B3BE)
                 )
-                Text("Native engine: ${nativeEngineVersion()}",
-                    style = MaterialTheme.typography.labelSmall, color = Color(0xFF858A99))
+                Text(
+                    "Native engine: ${nativeEngineVersion()}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFF858A99)
+                )
             }
         }
     }
@@ -122,7 +162,11 @@ private fun StemRow(name: String, description: String) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Column {
             Text(name, style = MaterialTheme.typography.titleSmall)
-            Text(description, style = MaterialTheme.typography.bodySmall, color = Color(0xFFB0B3BE))
+            Text(
+                description,
+                style = MaterialTheme.typography.bodySmall,
+                color = Color(0xFFB0B3BE)
+            )
         }
     }
 }
