@@ -112,14 +112,18 @@ class OverlapAddAccumulator(
             var frameOffset = 0L
             while (frameOffset < sourceFrameCount) {
                 val frames = minOf(chunkFrames.toLong(), sourceFrameCount - frameOffset).toInt()
+                val weightBytes = ByteArray(frames * 4)
+                val sampleBytes = ByteArray(frames * sourceChannelCount * 4)
+                weights.seek(frameOffset * 4L)
+                weights.readFully(weightBytes)
+                sums.seek(frameOffset * sourceChannelCount.toLong() * 4L)
+                sums.readFully(sampleBytes)
+                val weightBuffer = java.nio.ByteBuffer.wrap(weightBytes)
+                val sampleBuffer = java.nio.ByteBuffer.wrap(sampleBytes)
                 for (frame in 0 until frames) {
-                    val absoluteFrame = frameOffset + frame
-                    weights.seek(absoluteFrame * 4L)
-                    val weight = weights.readFloat()
-                    val sampleBase = absoluteFrame * sourceChannelCount.toLong() * 4L
-                    sums.seek(sampleBase)
+                    val weight = weightBuffer.getFloat(frame * 4)
                     for (channel in 0 until sourceChannelCount) {
-                        val sum = sums.readFloat()
+                        val sum = sampleBuffer.getFloat((frame * sourceChannelCount + channel) * 4)
                         chunk[frame * sourceChannelCount + channel] =
                             if (weight > MIN_WEIGHT && sum.isFinite()) sum / weight else 0f
                     }
