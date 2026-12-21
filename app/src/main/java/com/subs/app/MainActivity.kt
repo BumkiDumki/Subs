@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.subs.app.audio.AudioImportRepository
+import java.io.File
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -115,8 +116,9 @@ private fun SubsApp() {
                                 decodeStatus = "Decoding audio locally…"
                                 scope.launch {
                                     try {
-                                        val pcm = importer.decode(uri)
-                                        decodeStatus = "Decoded ${pcm.frameCount} frames · ${pcm.sampleRate} Hz · ${pcm.channelCount} channels · ${"%.2f".format(pcm.durationUs / 1_000_000.0)} s"
+                                        val pcmFile = File.createTempFile("subs_import_", ".f32", context.cacheDir)
+                                        val pcm = importer.decodeToFile(uri, pcmFile)
+                                        decodeStatus = "Decoded to disk: ${pcm.frameCount} frames · ${pcm.sampleRate} Hz · ${pcm.channelCount} channels · ${"%.2f".format(pcm.durationUs / 1_000_000.0)} s"
                                     } catch (error: Exception) {
                                         decodeStatus = "Could not decode: ${error.message ?: "unsupported or invalid media"}"
                                     } finally {
@@ -143,7 +145,7 @@ private fun SubsApp() {
                 StemRow("EXTRA", "Other and residual content")
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "Audio import and decoding are under development. The four-way separation engine is not connected yet.",
+                    "WAV files are converted to disk-backed PCM in chunks. Compressed audio/video decoding still has a temporary memory limit. The four-way separation engine is not connected yet.",
                     style = MaterialTheme.typography.bodySmall,
                     color = Color(0xFFB0B3BE)
                 )
