@@ -31,9 +31,15 @@ Implemented:
 - Persisted read access to the selected document.
 - Four target-stem labels in the first screen.
 - C++/JNI native-engine boundary and CMake target.
+- Android MediaExtractor/MediaCodec decode path for device-supported audio tracks, including audio tracks inside supported video containers.
+- WAV reader for PCM 8/16/24/32-bit and IEEE float32.
+- PCM16 WAV export and a background-thread import/export repository.
+- Basic PCM and WAV round-trip unit tests.
+- GitHub Actions workflow for Android unit tests and debug APK builds.
 
 Not implemented yet:
-- Media decoding or MP4 audio extraction.
+- Streaming/chunked media processing for long recordings. The current decoder is an initial in-memory implementation and should only be used with short test clips until this is replaced.
+- Optional FFmpeg fallback for formats unsupported by the Android device's codecs.
 - Audio DSP pipeline.
 - Neural inference or model packaging.
 - Actual stem generation, playback, or export.
@@ -51,7 +57,7 @@ The UI intentionally says that processing is not connected. A file picker is not
 | Local inference runtime | Candidate model execution on-device |
 | DSP post-processing | Cleanup, gain staging, reconstruction checks, export |
 
-The exact inference runtime and separator are intentionally undecided. Candidate models must be tested for stem leakage, artifacts, overlap handling, runtime, memory use, model size, and license compatibility before selection.
+Android's built-in codecs are used first to avoid bundling a large native decoder unnecessarily. Device codec coverage varies, so this is not yet a promise that every MP3, MP4, AAC, WAV, or other media variant will decode on every phone. The exact inference runtime and separator are intentionally undecided. Candidate models must be tested for stem leakage, artifacts, overlap handling, runtime, memory use, model size, and license compatibility before selection.
 
 ## Build requirements
 
