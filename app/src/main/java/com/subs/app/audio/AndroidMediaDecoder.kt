@@ -152,6 +152,7 @@ private object AudioEncoding {
 }
 
 private class FloatAccumulator {
+    private companion object { const val MAX_SAMPLES = 32_000_000 }
     private var values = FloatArray(16_384)
     private var count = 0
 
@@ -168,6 +169,9 @@ private class FloatAccumulator {
             "Decoder returned a partial PCM sample"
         }
         val incoming = buffer.remaining() / bytesPerSample
+        require(incoming <= MAX_SAMPLES - count) {
+            "Audio is too long for the current in-memory decoder; streaming support is required"
+        }
         ensureCapacity(count + incoming)
         while (buffer.remaining() >= bytesPerSample) {
             val sample = when (encoding) {
