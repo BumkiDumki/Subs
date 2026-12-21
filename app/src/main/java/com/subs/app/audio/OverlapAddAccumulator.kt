@@ -20,10 +20,10 @@ class OverlapAddAccumulator(
     private val sourceChannelCount: Int,
     private val sourceFrameCount: Long
 ) : Closeable {
-    private val sumFile = File.createTempFile("subs_ola_sum_", ".f32", scratchDirectory)
-    private val weightFile = File.createTempFile("subs_ola_weight_", ".f32", scratchDirectory)
-    private val sums = RandomAccessFile(sumFile, "rw")
-    private val weights = RandomAccessFile(weightFile, "rw")
+    private val sumFile: File
+    private val weightFile: File
+    private val sums: RandomAccessFile
+    private val weights: RandomAccessFile
     private var finished = false
     private var closed = false
 
@@ -31,7 +31,13 @@ class OverlapAddAccumulator(
         require(sourceSampleRate > 0) { "Sample rate must be positive" }
         require(sourceChannelCount in 1..8) { "Unsupported channel count: $sourceChannelCount" }
         require(sourceFrameCount >= 0) { "Source frame count cannot be negative" }
-        scratchDirectory.mkdirs()
+        require(scratchDirectory.mkdirs() || scratchDirectory.isDirectory) {
+            "Could not create scratch directory: $scratchDirectory"
+        }
+        sumFile = File.createTempFile("subs_ola_sum_", ".f32", scratchDirectory)
+        weightFile = File.createTempFile("subs_ola_weight_", ".f32", scratchDirectory)
+        sums = RandomAccessFile(sumFile, "rw")
+        weights = RandomAccessFile(weightFile, "rw")
         sums.setLength(Math.multiplyExact(Math.multiplyExact(sourceFrameCount, sourceChannelCount.toLong()), 4L))
         weights.setLength(Math.multiplyExact(sourceFrameCount, 4L))
     }
@@ -43,11 +49,10 @@ class OverlapAddAccumulator(
      */
     fun add(window: InferenceWindow, interleavedSamples: FloatArray) {
         check(!closed && !finished) { "Accumulator is no longer writable" }
-        require(window.startFrame >= 0 && window.validFrameCount >= 0) {
+        require(window.startFrame >= 0 && window.validFrameCount >= 0 && window.paddedFrameCount >= 0) {
             "Invalid inference window"
         }
-        require(window.validFrameCount + window.paddedFrameCount == window.totalFrameCount)
-        require(window.validFrameCount <= window.totalFrameCount)
+        require(window.totalFrameCount > 0) { "Inference window must contain at least one frame" }
         require(window.startFrame <= sourceFrameCount &&
             window.validFrameCount.toLong() <= sourceFrameCount - window.startFrame) {
             "Inference window extends beyond source audio"
