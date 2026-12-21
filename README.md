@@ -32,7 +32,9 @@ Implemented:
 - Four target-stem labels in the first screen.
 - C++/JNI native-engine boundary and CMake target.
 - Android MediaExtractor/MediaCodec decode path for device-supported audio tracks, including audio tracks inside supported video containers; compressed output is streamed to disk-backed PCM with timestamp alignment.
-- WAV reader for PCM 8/16/24/32-bit and IEEE float32.
+- WAV reader for PCM 8/16/24/32-bit and IEEE float32, including chunked conversion to disk-backed float32 PCM.
+- Bounded chunk iteration and sequential PCM file writing, including silence insertion for timestamp gaps.
+- Unit tests for PCM file chunking, sample sanitization, silence insertion, and timestamp gap/overlap alignment.
 - PCM16 WAV export and a background-thread import/export repository.
 - Basic PCM and WAV round-trip unit tests.
 - GitHub Actions workflow for Android unit tests and debug APK builds.
