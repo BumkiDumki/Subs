@@ -82,6 +82,8 @@ class PcmFloatFileWriter(
     private var framesWritten = 0L
     private var closed = false
 
+    val frameCountWritten: Long get() = framesWritten
+
     init {
         require(sampleRate > 0) { "Sample rate must be positive" }
         require(channelCount in 1..8) { "Unsupported channel count: $channelCount" }
@@ -110,6 +112,20 @@ class PcmFloatFileWriter(
             output.write(bytes.array(), 0, count * PcmFloatFile.BYTES_PER_SAMPLE)
         }
         framesWritten += length.toLong() / channelCount
+    }
+
+    /** Appends silent whole frames without allocating an audio-sized buffer. */
+    fun appendSilenceFrames(frameCount: Long) {
+        check(!closed) { "PCM writer is already closed" }
+        require(frameCount >= 0) { "Silence frame count cannot be negative" }
+        val chunkFrames = maxOf(1, 16_384 / channelCount)
+        val silence = FloatArray(chunkFrames * channelCount)
+        var remaining = frameCount
+        while (remaining > 0) {
+            val frames = minOf(remaining, chunkFrames.toLong()).toInt()
+            append(silence, 0, frames * channelCount)
+            remaining -= frames
+        }
     }
 
     fun finish(): PcmFloatFile {
