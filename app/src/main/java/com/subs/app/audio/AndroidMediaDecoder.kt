@@ -13,21 +13,22 @@ import java.nio.ByteOrder
 
 /**
  * Decodes the first audio track from a local content Uri using Android's codecs.
- * Video tracks are ignored; this also extracts the audio track from supported MP4 files.
+ * Video tracks are ignored; supported MP4 files are handled by selecting their audio track.
  *
- * Output is normalized float PCM. Android codec support depends on the device and
- * installed platform codecs. Unsupported formats should be routed to the optional
- * FFmpeg fallback added in a later milestone.
+ * Output is normalized float PCM. Codec availability depends on the Android device.
+ * Unsupported codecs will need the optional FFmpeg fallback planned for a later milestone.
  */
 class AndroidMediaDecoder(private val resolver: ContentResolver) {
     fun decode(uri: Uri): PcmAudio {
-        val localCopy = copyToCache(uri)
-        try {
-            if (isWave(localCopy)) return WavPcm.read(localCopy)
-            return decodeWithMediaCodec(uri)
-        } finally {
-            localCopy.delete()
+        if (isWave(uri)) {
+            val temp = copyToCache(uri)
+            try {
+                return WavPcm.read(temp)
+            } finally {
+                temp.delete()
+            }
         }
+        return decodeWithMediaCodec(uri)
     }
 
     private fun decodeWithMediaCodec(uri: Uri): PcmAudio {
@@ -49,33 +50,41 @@ class AndroidMediaDecoder(private val resolver: ContentResolver) {
                     break
                 }
             }
-            require(audioTrack >= 0 && inputFormat != null) { "No supported audio track was found" }
+            require(audioTrack >= 0 && inputFormat != null) { "No audio track was found" }
+            val trackFormat = inputFormat ?: error("Missing audio format")
             extractor.selectTrack(audioTrack)
 
-            val mime = inputFormat.getString(MediaFormat.KEY_MIME)!!
+            val mime = trackFormat.getString(MediaFormat.KEY_MIME)
+                ?: error("Audio track has no MIME type")
             codec = MediaCodec.createDecoderByType(mime)
-            codec.configure(inputFormat, null, null, 0)
+            codec.configure(trackFormat, null, null, 0)
             codec.start()
 
             val output = FloatAccumulator()
             val info = MediaCodec.BufferInfo()
             var inputEnded = false
             var outputEnded = false
-            var sampleRate = inputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-            var channels = inputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+            var sampleRate = trackFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+            var channels = trackFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
             var pcmEncoding = AudioEncoding.PCM_16
 
             while (!outputEnded) {
                 if (!inputEnded) {
                     val inputIndex = codec.dequeueInputBuffer(10_000)
                     if (inputIndex >= 0) {
-                        val inputBuffer = codec.getInputBuffer(inputIndex)!!
+                        val inputBuffer = codec.getInputBuffer(inputIndex)
+                            ?: error("Decoder returned a null input buffer")
+                        inputBuffer.clear()
                         val sampleSize = extractor.readSampleData(inputBuffer, 0)
                         if (sampleSize < 0) {
-                            codec.queueInputBuffer(inputIndex, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            codec.queueInputBuffer(
+                                inputIndex, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM
+                            )
                             inputEnded = true
                         } else {
-                            codec.queueInputBuffer(inputIndex, 0, sampleSize, extractor.sampleTime, 0)
+                            codec.queueInputBuffer(
+                                inputIndex, 0, sampleSize, extractor.sampleTime, 0
+                            )
                             extractor.advance()
                         }
                     }
@@ -114,21 +123,26 @@ class AndroidMediaDecoder(private val resolver: ContentResolver) {
         }
     }
 
-    private fun copyToCache(uri: Uri): File {
-        val temp = File.createTempFile("subs_input_", ".bin")
+    private fun isWave(uri: Uri): Boolean =
         resolver.openInputStream(uri)?.use { input ->
-            FileOutputStream(temp).use { output -> input.copyTo(output) }
-        } ?: error("Cannot read selected file")
-        return temp
-    }
-
-    private fun isWave(file: File): Boolean =
-        file.inputStream().use { input ->
             val header = ByteArray(12)
             input.read(header) == 12 &&
                 String(header, 0, 4, Charsets.US_ASCII) == "RIFF" &&
                 String(header, 8, 4, Charsets.US_ASCII) == "WAVE"
+        } ?: false
+
+    private fun copyToCache(uri: Uri): File {
+        val temp = File.createTempFile("subs_wav_", ".wav")
+        try {
+            resolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(temp).use { output -> input.copyTo(output) }
+            } ?: error("Cannot read selected WAV file")
+            return temp
+        } catch (error: Throwable) {
+            temp.delete()
+            throw error
         }
+    }
 }
 
 private object AudioEncoding {
@@ -150,15 +164,18 @@ private class FloatAccumulator {
             AudioEncoding.PCM_FLOAT -> 4
             else -> error("Unsupported decoder PCM encoding: $encoding")
         }
-        require(buffer.remaining() % bytesPerSample == 0) { "Decoder returned a partial PCM sample" }
+        require(buffer.remaining() % bytesPerSample == 0) {
+            "Decoder returned a partial PCM sample"
+        }
         val incoming = buffer.remaining() / bytesPerSample
         ensureCapacity(count + incoming)
         while (buffer.remaining() >= bytesPerSample) {
-            values[count++] = when (encoding) {
+            val sample = when (encoding) {
                 AudioEncoding.PCM_8 -> ((buffer.get().toInt() and 0xff) - 128) / 128f
                 AudioEncoding.PCM_16 -> buffer.short / 32768f
-                else -> buffer.float.coerceIn(-1f, 1f)
+                else -> buffer.float
             }
+            values[count++] = if (sample.isFinite()) sample.coerceIn(-1f, 1f) else 0f
         }
     }
 
@@ -167,7 +184,10 @@ private class FloatAccumulator {
     private fun ensureCapacity(required: Int) {
         if (required <= values.size) return
         var capacity = values.size
-        while (capacity < required) capacity = (capacity * 2).coerceAtMost(Int.MAX_VALUE / 2)
+        while (capacity < required) {
+            require(capacity <= Int.MAX_VALUE / 2) { "Decoded audio is too large for memory" }
+            capacity *= 2
+        }
         values = values.copyOf(capacity)
     }
 }
