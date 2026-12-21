@@ -39,4 +39,20 @@ class PcmFloatFileTest {
             file.delete()
         }
     }
+
+    @Test fun appendsSilenceInWholeFrames() {
+        val file = File.createTempFile("subs_pcm_silence_", ".f32")
+        try {
+            val writer = PcmFloatFileWriter(file, 48_000, 2)
+            writer.append(floatArrayOf(0.5f, -0.5f))
+            writer.appendSilenceFrames(3)
+            val pcm = writer.finish()
+            assertEquals(4L, pcm.frameCount)
+            val samples = mutableListOf<Float>()
+            pcm.forEachChunk { samples.addAll(it.toList()) }
+            assertEquals(listOf(0.5f, -0.5f, 0f, 0f, 0f, 0f, 0f, 0f), samples)
+        } finally {
+            file.delete()
+        }
+    }
 }
