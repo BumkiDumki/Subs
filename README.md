@@ -38,10 +38,6 @@ Implemented:
 - GitHub Actions workflow for Android unit tests and debug APK builds.
 
 Not implemented yet:
-- Chunked WAV conversion into disk-backed normalized float32 PCM.
-- Direct streaming of compressed MediaCodec output into the PCM file, avoiding a full-recording float buffer.
-- Timestamp-aware frame alignment for compressed streams: detected gaps are padded with silence and overlapping decoded frames are skipped.
-- Bounded PCM chunk iteration and sequential file writing for later model inference.
 - Optional FFmpeg fallback for formats unsupported by the Android device's codecs.
 - Audio DSP pipeline.
 - Neural inference or model packaging.
