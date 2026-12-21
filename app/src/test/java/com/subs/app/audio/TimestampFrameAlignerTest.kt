@@ -21,4 +21,10 @@ class TimestampFrameAlignerTest {
         aligner.align(0, 100)
         assertEquals(TimestampFrameAligner.Alignment(0, 0), aligner.align(-1, 50))
     }
+
+    @Test fun validTimestampAfterUnknownOutputDoesNotDiscardSequentialFrames() {
+        val aligner = TimestampFrameAligner(16_000)
+        assertEquals(TimestampFrameAligner.Alignment(0, 0), aligner.align(-1, 100))
+        assertEquals(TimestampFrameAligner.Alignment(0, 0), aligner.align(500_000, 100))
+    }
 }
