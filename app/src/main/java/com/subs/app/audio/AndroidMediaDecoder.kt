@@ -31,6 +31,38 @@ class AndroidMediaDecoder(private val resolver: ContentResolver) {
         return decodeWithMediaCodec(uri)
     }
 
+
+    /**
+     * Decodes into a disk-backed PCM file. WAV input is streamed in bounded chunks.
+     * Compressed media currently uses the legacy decoder and is still memory-limited.
+     */
+    fun decodeToFile(uri: Uri, destination: File): PcmFloatFile {
+        if (isWave(uri)) {
+            val temp = copyToCache(uri)
+            try {
+                return WavPcm.readToFloatFile(temp, destination)
+            } finally {
+                temp.delete()
+            }
+        }
+        val decoded = decodeWithMediaCodec(uri)
+        val writer = PcmFloatFileWriter(destination, decoded.sampleRate, decoded.channelCount)
+        return try {
+            val samplesPerChunk = 32_768 - (32_768 % decoded.channelCount)
+            var offset = 0
+            while (offset < decoded.samples.size) {
+                val count = minOf(samplesPerChunk, decoded.samples.size - offset)
+                writer.append(decoded.samples, offset, count)
+                offset += count
+            }
+            writer.finish()
+        } catch (error: Throwable) {
+            writer.close()
+            destination.delete()
+            throw error
+        }
+    }
+
     private fun decodeWithMediaCodec(uri: Uri): PcmAudio {
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
